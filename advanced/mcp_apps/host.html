@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>MCP Apps Host · Case Review</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #eef1f5;
+    color: #17212b;
+  }
+  .layout { display: grid; grid-template-columns: 290px 1fr; min-height: 100vh; }
+  .sidebar {
+    background: #141c27;
+    color: #e2e8f0;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sidebar h1 { margin: 0; font-size: 16px; }
+  .sidebar p { margin: 0; font-size: 12px; color: #94a3b8; }
+  .case-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    max-height: calc(100vh - 150px);
+  }
+  .case-btn {
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 7px;
+    border: 1px solid #263244;
+    background: #1c2635;
+    color: #e2e8f0;
+    cursor: pointer;
+    font-size: 12px;
+  }
+  .case-btn.active { border-color: #60a5fa; background: #1e3a5f; }
+  .case-btn .meta {
+    color: #94a3b8;
+    font-size: 11px;
+    margin-top: 2px;
+    font-family: ui-monospace, monospace;
+  }
+  .main { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #fff;
+    border: 1px solid #d8dee6;
+    border-radius: 10px;
+    padding: 10px 14px;
+  }
+  .badge {
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    background: #e8f0fe;
+    color: #1e40af;
+    padding: 3px 8px;
+    border-radius: 6px;
+  }
+  iframe {
+    width: 100%;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #fff;
+    min-height: 760px;
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside class="sidebar">
+    <h1>MCP Apps Host</h1>
+    <p>Server: case-review · Resource: ui://case-review/review.html</p>
+    <div class="case-list" id="case-list"></div>
+  </aside>
+  <main class="main">
+    <div class="topbar">
+      <strong id="active-title">Chọn một case để duyệt qua MCP App</strong>
+      <span class="badge" id="proto-status">protocol: waiting ui/initialize</span>
+    </div>
+    <iframe id="app-frame" sandbox="allow-scripts"></iframe>
+  </main>
+</div>
+<script>
+(function () {
+  "use strict";
+  const frame = document.getElementById("app-frame");
+  const listEl = document.getElementById("case-list");
+  const titleEl = document.getElementById("active-title");
+  const protoEl = document.getElementById("proto-status");
+  let appReady = false;
+  let pendingCase = null;
+
+  async function apiCall(toolName, args) {
+    const resp = await fetch("/api/tools/call", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: toolName, arguments: args || {} })
+    });
+    return resp.json();
+  }
+
+  async function openCase(caseId) {
+    pendingCase = caseId;
+    titleEl.textContent = "Đang duyệt: " + caseId;
+    for (const btn of listEl.querySelectorAll(".case-btn")) {
+      btn.classList.toggle("active", btn.dataset.caseId === caseId);
+    }
+    if (!appReady) return;
+    frame.contentWindow.postMessage({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-input",
+      params: { arguments: { case_id: caseId } }
+    }, "*");
+    const result = await apiCall("review_case", { case_id: caseId });
+    frame.contentWindow.postMessage({
+      jsonrpc: "2.0",
+      method: "ui/notifications/tool-result",
+      params: result
+    }, "*");
+  }
+
+  window.addEventListener("message", async (event) => {
+    if (event.source !== frame.contentWindow) return;
+    const msg = event.data;
+    if (!msg || msg.jsonrpc !== "2.0") return;
+
+    if (msg.method === "ui/initialize") {
+      frame.contentWindow.postMessage({
+        jsonrpc: "2.0",
+        id: msg.id,
+        result: {
+          protocolVersion: "2026-01-26",
+          hostInfo: { name: "day24-demo-host", version: "0.1.0" },
+          hostCapabilities: {}
+        }
+      }, "*");
+      return;
+    }
+    if (msg.method === "ui/notifications/initialized") {
+      appReady = true;
+      protoEl.textContent = "protocol: 2026-01-26 (initialized)";
+      if (pendingCase) openCase(pendingCase);
+      return;
+    }
+    if (msg.method === "ui/notifications/size-changed") {
+      const h = msg.params && msg.params.height;
+      if (h && h > 400) frame.style.height = (h + 24) + "px";
+      return;
+    }
+    if (msg.method === "tools/call") {
+      const result = await apiCall(msg.params.name, msg.params.arguments);
+      frame.contentWindow.postMessage({ jsonrpc: "2.0", id: msg.id, result: result }, "*");
+      await loadCaseList(pendingCase);
+    }
+  });
+
+  async function loadCaseList(selectedId) {
+    const res = await apiCall("list_cases", {});
+    const cases = (res.structuredContent && res.structuredContent.cases) || [];
+    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+    const featured = ["L3A_MOCK_022", "L3A_MOCK_007", "L3A_MOCK_082", "L3A_MOCK_001"];
+    const ordered = [
+      ...featured.map((id) => cases.find((c) => c.case_id === id)).filter(Boolean),
+      ...cases.filter((c) => !featured.includes(c.case_id))
+    ];
+    for (const c of ordered.slice(0, 25)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "case-btn" + (c.case_id === selectedId ? " active" : "");
+      btn.dataset.caseId = c.case_id;
+      const top = document.createElement("div");
+      top.textContent = c.case_id + (c.flagged ? " [FLAGGED]" : "");
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      meta.textContent = c.primary_issue + " · conf=" + c.confidence
+        + " · R$ " + Number(c.recommended_refund_brl).toFixed(2);
+      btn.appendChild(top);
+      btn.appendChild(meta);
+      btn.addEventListener("click", () => openCase(c.case_id));
+      listEl.appendChild(btn);
+    }
+    if (!pendingCase && ordered.length > 0) {
+      openCase(ordered[0].case_id);
+    }
+  }
+
+  async function boot() {
+    const res = await fetch("/api/ui-resource");
+    frame.srcdoc = await res.text();
+    await loadCaseList(null);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

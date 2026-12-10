@@ -1,0 +1,514 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AG-UI · Multi-Agent Investigation Timeline &amp; Chat</title>
+<style>
+  :root {
+    --bg: #f4f6f9;
+    --surface: #ffffff;
+    --border: #d5dce4;
+    --ink: #14202e;
+    --muted: #5a6877;
+    --accent: #0f4c81;
+    --ok: #166534;
+    --ok-bg: #e7f6ed;
+    --warn: #92400e;
+    --warn-bg: #fef3c7;
+    --err: #991b1b;
+    --err-bg: #fee2e2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 14px;
+  }
+  header {
+    background: #102033;
+    color: #f8fafc;
+    padding: 12px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  header h1 { margin: 0; font-size: 17px; }
+  .thread-tag {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: #1e3a5f;
+    padding: 4px 9px;
+    border-radius: 6px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: 1.35fr 0.95fr;
+    gap: 14px;
+    padding: 16px 20px;
+    max-width: 1400px;
+    margin: 0 auto;
+    align-items: start;
+  }
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  h2 {
+    margin: 0;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--muted);
+  }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  select, input[type="text"] {
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-family: var(--mono);
+    font-size: 13px;
+    background: #fff;
+    color: var(--ink);
+  }
+  button {
+    padding: 8px 14px;
+    border: none;
+    border-radius: 6px;
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .chip {
+    background: #eef3f9;
+    color: var(--accent);
+    border: 1px solid #cbd9ea;
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  .status-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    font-family: var(--mono);
+  }
+  .pill-idle { background: #e2e8f0; color: #334155; }
+  .pill-running { background: #dbeafe; color: #1d4ed8; }
+  .pill-done { background: var(--ok-bg); color: var(--ok); }
+  .pill-err { background: var(--err-bg); color: var(--err); }
+  .pill-warn { background: var(--warn-bg); color: var(--warn); }
+  .list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+  .tool-item {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: #f8fafc;
+    font-family: var(--mono);
+    font-size: 12px;
+    flex-wrap: wrap;
+  }
+  .tl-item {
+    display: grid;
+    grid-template-columns: 112px 155px 1fr;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--accent);
+    background: #fbfcfd;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+  .summary-box {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-family: var(--mono);
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  .chat-log {
+    min-height: 360px;
+    max-height: 520px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .msg {
+    padding: 9px 12px;
+    border-radius: 8px;
+    max-width: 92%;
+    line-height: 1.45;
+    font-size: 13px;
+  }
+  .msg-user { align-self: flex-end; background: #dbeafe; color: #1e3a8a; }
+  .msg-assistant { align-self: flex-start; background: #ffffff; border: 1px solid var(--border); }
+  .msg-error { align-self: stretch; background: var(--err-bg); color: var(--err); border: 1px solid #fecaca; }
+  .chat-form { display: flex; gap: 8px; }
+  .chat-form input { flex: 1; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AG-UI · Multi-Agent Investigation Timeline &amp; Chat</h1>
+  <span class="thread-tag" id="thread-label"></span>
+</header>
+
+<div class="grid">
+  <section class="panel">
+    <h2>1. Timeline điều tra (SSE · STATE_SNAPSHOT / STATE_DELTA / TOOL_CALL_* / STEP_*)</h2>
+    <div class="controls">
+      <select id="case-select"></select>
+      <input type="text" id="case-input" placeholder="Nhập case_id (vd L3A_MOCK_022)" size="20">
+      <button id="run-btn" type="button">Điều tra</button>
+    </div>
+    <div class="status-row">
+      <span class="pill pill-idle" id="status-pill">status: idle</span>
+      <span class="mono" id="step-label">step: -</span>
+      <span class="mono" id="event-count">SSE events: 0</span>
+    </div>
+
+    <div>
+      <h2>MCP Tool Calls (kèm retry nếu server có --fault-rate)</h2>
+      <ul class="list" id="tool-list"></ul>
+    </div>
+
+    <div>
+      <h2>Agent Trace Timeline (JSON Patch /timeline/-)</h2>
+      <ul class="list" id="timeline-list"></ul>
+    </div>
+
+    <div>
+      <h2>Output tóm tắt (/output)</h2>
+      <div class="summary-box" id="output-box">Chưa chạy điều tra.</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>2. Chat hỏi đáp từ output đã có (cùng threadId)</h2>
+    <div class="controls">
+      <button type="button" class="chip" data-q="Hoàn bao nhiêu tiền?">Hoàn bao nhiêu?</button>
+      <button type="button" class="chip" data-q="Ai chịu trách nhiệm?">Ai chịu trách nhiệm?</button>
+      <button type="button" class="chip" data-q="Bằng chứng nào được trích dẫn?">Bằng chứng nào?</button>
+      <button type="button" class="chip" data-q="Có xung đột dữ liệu không?">Có xung đột không?</button>
+    </div>
+    <div class="chat-log" id="chat-log"></div>
+    <form class="chat-form" id="chat-form">
+      <input type="text" id="chat-input" placeholder="Hỏi tiếp về case vừa điều tra..." autocomplete="off">
+      <button type="submit" id="send-btn">Gửi</button>
+    </form>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  let threadId = "thread_" + Math.random().toString(16).slice(2, 10);
+  let state = { status: "idle", caseId: null, output: null, timeline: [], toolCalls: [] };
+  let eventCount = 0;
+  let activeToolCalls = new Map();
+  let activeMessageNodes = new Map();
+
+  const threadLabel = document.getElementById("thread-label");
+  const caseSelect = document.getElementById("case-select");
+  const caseInput = document.getElementById("case-input");
+  const runBtn = document.getElementById("run-btn");
+  const statusPill = document.getElementById("status-pill");
+  const stepLabel = document.getElementById("step-label");
+  const eventCountEl = document.getElementById("event-count");
+  const toolList = document.getElementById("tool-list");
+  const timelineList = document.getElementById("timeline-list");
+  const outputBox = document.getElementById("output-box");
+  const chatLog = document.getElementById("chat-log");
+  const chatForm = document.getElementById("chat-form");
+  const chatInput = document.getElementById("chat-input");
+  const sendBtn = document.getElementById("send-btn");
+
+  threadLabel.textContent = "threadId: " + threadId;
+
+  function clearNode(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+
+  function applyJsonPatch(target, ops) {
+    let doc = JSON.parse(JSON.stringify(target || {}));
+    for (const op of ops || []) {
+      const parts = op.path.split("/").slice(1);
+      if (parts.length === 0) continue;
+      let cur = doc;
+      for (let i = 0; i < parts.length - 1; i++) {
+        cur = cur[parts[i]];
+      }
+      const last = parts[parts.length - 1];
+      if (op.op === "add") {
+        if (Array.isArray(cur)) {
+          if (last === "-") cur.push(op.value);
+          else cur.splice(Number(last), 0, op.value);
+        } else {
+          cur[last] = op.value;
+        }
+      } else if (op.op === "replace") {
+        cur[last] = op.value;
+      } else if (op.op === "remove") {
+        if (Array.isArray(cur)) cur.splice(Number(last), 1);
+        else delete cur[last];
+      }
+    }
+    return doc;
+  }
+
+  function renderState() {
+    const st = state.status || "idle";
+    statusPill.textContent = "status: " + st + (state.caseId ? " (" + state.caseId + ")" : "");
+    statusPill.className = "pill " + (
+      st === "done" ? "pill-done" : st === "running" ? "pill-running" : st === "error" ? "pill-err" : "pill-idle"
+    );
+    eventCountEl.textContent = "SSE events: " + eventCount;
+
+    // Render tool calls
+    clearNode(toolList);
+    for (const tc of activeToolCalls.values()) {
+      const li = document.createElement("li");
+      li.className = "tool-item";
+      const left = document.createElement("span");
+      left.textContent = tc.name + " " + (tc.args || "");
+      const right = document.createElement("span");
+      if (tc.result) {
+        const retries = Number(tc.result.retries || 0);
+        const badge = document.createElement("span");
+        badge.className = "pill " + (retries > 0 ? "pill-warn" : "pill-done");
+        badge.textContent = (tc.result.evidence_ref ? tc.result.evidence_ref.slice(0, 18) + "..." : tc.result.error_kind || "ok")
+          + " · domain=" + (tc.result.domain || "-")
+          + (retries > 0 ? " · RETRIED x" + retries : "");
+        right.appendChild(badge);
+      } else {
+        const badge = document.createElement("span");
+        badge.className = "pill pill-running";
+        badge.textContent = tc.ended ? "waiting result..." : "calling...";
+        right.appendChild(badge);
+      }
+      li.appendChild(left);
+      li.appendChild(right);
+      toolList.appendChild(li);
+    }
+
+    // Render timeline
+    clearNode(timelineList);
+    for (const ev of state.timeline || []) {
+      const li = document.createElement("li");
+      li.className = "tl-item";
+      const a = document.createElement("span");
+      a.textContent = ev.actor;
+      a.style.fontWeight = "700";
+      const t = document.createElement("span");
+      t.textContent = ev.event_type;
+      t.style.color = "#0f4c81";
+      const d = document.createElement("span");
+      const bits = [];
+      if (ev.target) bits.push("-> " + ev.target);
+      if (ev.tool_name) bits.push("tool=" + ev.tool_name);
+      if (ev.decision_code) bits.push("code=" + ev.decision_code);
+      if (ev.evidence_refs && ev.evidence_refs.length) bits.push("refs=" + ev.evidence_refs.length);
+      d.textContent = bits.join(" · ");
+      li.appendChild(a);
+      li.appendChild(t);
+      li.appendChild(d);
+      timelineList.appendChild(li);
+    }
+
+    // Render output summary
+    if (state.output) {
+      const o = state.output;
+      outputBox.textContent = JSON.stringify({
+        case_id: o.case_id,
+        assessment: o.assessment,
+        financial_resolution: o.financial_resolution,
+        responsible_parties: o.root_cause_analysis && o.root_cause_analysis.responsible_parties,
+        data_conflicts: o.data_conflicts,
+        evidence_refs: o.evidence_refs
+      }, null, 2);
+    }
+  }
+
+  function appendChatBubble(role, text) {
+    const div = document.createElement("div");
+    div.className = "msg " + (role === "user" ? "msg-user" : role === "error" ? "msg-error" : "msg-assistant");
+    div.textContent = text;
+    chatLog.appendChild(div);
+    chatLog.scrollTop = chatLog.scrollHeight;
+    return div;
+  }
+
+  function handleAgUiEvent(ev) {
+    eventCount += 1;
+    const type = ev.type;
+    if (type === "STATE_SNAPSHOT") {
+      state = ev.snapshot || state;
+    } else if (type === "STATE_DELTA") {
+      state = applyJsonPatch(state, ev.delta || []);
+    } else if (type === "STEP_STARTED") {
+      stepLabel.textContent = "step: " + ev.stepName;
+    } else if (type === "STEP_FINISHED") {
+      stepLabel.textContent = "step done: " + ev.stepName;
+    } else if (type === "TOOL_CALL_START") {
+      activeToolCalls.set(ev.toolCallId, { id: ev.toolCallId, name: ev.toolCallName, args: "", ended: false, result: null });
+    } else if (type === "TOOL_CALL_ARGS") {
+      const tc = activeToolCalls.get(ev.toolCallId);
+      if (tc) tc.args += ev.delta || "";
+    } else if (type === "TOOL_CALL_END") {
+      const tc = activeToolCalls.get(ev.toolCallId);
+      if (tc) tc.ended = true;
+    } else if (type === "TOOL_CALL_RESULT") {
+      const tc = activeToolCalls.get(ev.toolCallId);
+      if (tc) {
+        try { tc.result = JSON.parse(ev.content); } catch (_) { tc.result = { raw: ev.content }; }
+      }
+    } else if (type === "TEXT_MESSAGE_START") {
+      const node = appendChatBubble("assistant", "");
+      activeMessageNodes.set(ev.messageId, node);
+    } else if (type === "TEXT_MESSAGE_CONTENT") {
+      const node = activeMessageNodes.get(ev.messageId);
+      if (node) {
+        node.textContent += ev.delta || "";
+        chatLog.scrollTop = chatLog.scrollHeight;
+      }
+    } else if (type === "TEXT_MESSAGE_END") {
+      activeMessageNodes.delete(ev.messageId);
+    } else if (type === "RUN_ERROR") {
+      state.status = "error";
+      appendChatBubble("error", "RUN_ERROR: " + (ev.message || "unknown error"));
+    }
+    renderState();
+  }
+
+  async function streamRun(body) {
+    runBtn.disabled = true;
+    sendBtn.disabled = true;
+    try {
+      const response = await fetch("/api/agent", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Accept": "text/event-stream" },
+        body: JSON.stringify(body)
+      });
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buffer = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buffer.indexOf("\n\n")) !== -1) {
+          const chunk = buffer.slice(0, idx);
+          buffer = buffer.slice(idx + 2);
+          for (const line of chunk.split("\n")) {
+            if (line.startsWith("data: ")) {
+              const jsonText = line.slice(6).trim();
+              if (jsonText) handleAgUiEvent(JSON.parse(jsonText));
+            }
+          }
+        }
+      }
+    } catch (err) {
+      appendChatBubble("error", "Stream error: " + String(err));
+    } finally {
+      runBtn.disabled = false;
+      sendBtn.disabled = false;
+    }
+  }
+
+  async function investigate(caseId) {
+    threadId = "thread_" + caseId.toLowerCase() + "_" + Math.random().toString(16).slice(2, 6);
+    threadLabel.textContent = "threadId: " + threadId;
+    eventCount = 0;
+    activeToolCalls = new Map();
+    clearNode(chatLog);
+    outputBox.textContent = "Đang điều tra " + caseId + "...";
+    appendChatBubble("user", "Điều tra case " + caseId);
+    await streamRun({
+      threadId: threadId,
+      runId: "run_" + Math.random().toString(16).slice(2, 8),
+      state: {},
+      messages: [{ id: "u1", role: "user", content: "Investigate " + caseId }],
+      tools: [],
+      context: [],
+      forwardedProps: { mode: "investigate", case_id: caseId }
+    });
+  }
+
+  async function sendQuestion(question) {
+    const text = question.trim();
+    if (!text) return;
+    appendChatBubble("user", text);
+    chatInput.value = "";
+    await streamRun({
+      threadId: threadId,
+      runId: "run_" + Math.random().toString(16).slice(2, 8),
+      state: state,
+      messages: [{ id: "u_" + Date.now(), role: "user", content: text }],
+      tools: [],
+      context: [],
+      forwardedProps: { mode: "chat" }
+    });
+  }
+
+  runBtn.addEventListener("click", () => {
+    const cid = (caseInput.value.trim() || caseSelect.value).toUpperCase();
+    if (cid) investigate(cid);
+  });
+
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    sendQuestion(chatInput.value);
+  });
+
+  for (const chip of document.querySelectorAll(".chip")) {
+    chip.addEventListener("click", () => sendQuestion(chip.dataset.q || ""));
+  }
+
+  async function init() {
+    const resp = await fetch("/api/cases");
+    const data = await resp.json();
+    const ids = data.case_ids || [];
+    const featured = ["L3A_MOCK_022", "L3A_MOCK_007", "L3A_MOCK_082", "L3A_MOCK_001", "L3A_MOCK_013"];
+    const ordered = [...featured.filter((x) => ids.includes(x)), ...ids.filter((x) => !featured.includes(x))];
+    for (const id of ordered) {
+      const opt = document.createElement("option");
+      opt.value = id;
+      opt.textContent = id;
+      caseSelect.appendChild(opt);
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
